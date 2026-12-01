@@ -1,0 +1,45 @@
+name: dbm-uas
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi di .env}
+      POSTGRES_DB: klinik
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [klinik_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d klinik"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  mongo:
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?isi di .env}
+    ports: ["127.0.0.1:27017:27017"]
+    volumes: [mongodata:/data/db]
+    networks: [klinik_net]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7.4
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory 64mb --maxmemory-policy noeviction"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?isi di .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?isi di .env}
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redisdata:/data]
+    networks: [klinik_net]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes: { pgdata: {}, mongodata: {}, redisdata: {} }
+networks: { klinik_net: {} }
