@@ -7,7 +7,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi di .env}
       POSTGRES_DB: klinik
     ports: ["127.0.0.1:5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/sql:ro
     networks: [klinik_net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d klinik"]
@@ -20,7 +22,9 @@ services:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?isi di .env}
     ports: ["127.0.0.1:27017:27017"]
-    volumes: [mongodata:/data/db]
+    volumes:
+      - mongodata:/data/db
+      - ./mongo:/mongo:ro
     networks: [klinik_net]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
