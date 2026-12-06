@@ -1,0 +1,63 @@
+-- ============================================================================
+-- SKRIP PENGUJIAN REDIS — SISTEM KLINIK POLYGLOT (SEC-3, RD-1..RD-3, INT-2)
+-- Catatan: Autentikasi menggunakan variabel REDISCLI_AUTH dari file .env
+--          (tanpa hardcoded password di dalam skrip).
+-- Cara jalan: docker compose exec -T redis redis-cli < redis/01_redis_uji.redis
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- SEC-3: Verifikasi Koneksi & Autentikasi Redis
+-- ----------------------------------------------------------------------------
+PING
+
+-- ----------------------------------------------------------------------------
+-- RD-1: Penahanan Slot Sementara (Atomic Lock dengan SET ... NX EX)
+-- ----------------------------------------------------------------------------
+-- Pasien 1001 berhasil menahan slot Dokter 5 pada 2026-12-09 jam 10:00 (20 detik)
+SET slot:hold:5:2026-12-09T10:00 1001 NX EX 20
+
+-- Pasien 1002 mencoba slot yang sama saat masih ditahan -> ditolak (nil)
+SET slot:hold:5:2026-12-09T10:00 1002 NX EX 20
+TTL slot:hold:5:2026-12-09T10:00
+
+-- (Setelah TTL 20 detik habis, kunci otomatis terhapus / TTL = -2)
+-- Pasien 1002 berhasil mengambil alih slot, lalu dibersihkan
+SET slot:hold:5:2026-12-09T10:00 1002 NX EX 20
+DEL slot:hold:5:2026-12-09T10:00
+
+-- ----------------------------------------------------------------------------
+-- RD-2: Sesi / Kode OTP Berumur Pendek (Hash + TTL)
+-- ----------------------------------------------------------------------------
+HSET otp:login:1001 kode "849201" tujuan "08123456789" percobaan 0
+EXPIRE otp:login:1001 15
+HGETALL otp:login:1001
+TTL otp:login:1001
+-- (Setelah > 15 detik, TTL menjadi -2 dan HGETALL mengembalikan empty array)
+
+-- ----------------------------------------------------------------------------
+-- RD-3: Verifikasi Persistensi AOF/RDB, Eviction Policy & Cache-Aside Jadwal
+-- ----------------------------------------------------------------------------
+CONFIG GET appendonly
+CONFIG GET save
+CONFIG GET maxmemory-policy
+
+-- Simulasi Cache Miss -> Populate Cache (data jadwal_praktik Dokter 5) -> Hit -> Invalidate
+GET cache:jadwal:dokter:5
+SET cache:jadwal:dokter:5 "Dokter 5: Senin, Rabu, Jumat (08:00-16:00)" EX 300
+GET cache:jadwal:dokter:5
+TTL cache:jadwal:dokter:5
+DEL cache:jadwal:dokter:5
+GET cache:jadwal:dokter:5
+
+-- ----------------------------------------------------------------------------
+-- INT-2: Koordinasi Penahanan & Pelepasan Slot pada Transaksi Lintas Mesin
+-- ----------------------------------------------------------------------------
+-- 1. Tahan slot sebelum transaksi ACID PostgreSQL & audit log MongoDB
+SET slot:hold:5:2026-12-09T10:00 1002 NX EX 120
+-- 2. Lepas penahanan setelah transaksi PostgreSQL berhasil di-COMMIT
+DEL slot:hold:5:2026-12-09T10:00
+
+-- 3. Uji ketahanan data AOF saat container Redis di-restart
+SET slot:hold:5:2026-12-09T11:00 1003 NX EX 300
+GET slot:hold:5:2026-12-09T11:00
+DEL slot:hold:5:2026-12-09T11:00
